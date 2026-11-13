@@ -160,7 +160,7 @@ function configureController() {
     storageKey: storageKey(state.user.uid),
     remote: {
       async get() {
-        const snapshot = await withTimeout(() => store.getDoc(activeRef));
+        const snapshot = await withTimeout(() => store.getDocFromServer(activeRef));
         return snapshot.exists() ? snapshot.data() : null;
       },
       async set(timer) {

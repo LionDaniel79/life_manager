@@ -73,3 +73,7 @@ Paths now include life as their final ancestor, or life alone for direct attribu
 ## 2026-10-10 · v34 compact dashboard
 
 Daily navigation puts Previous / Today / Next buttons on one row in both DOM and visual order, with a full date row above on phones and 44px touch targets. Dashboard summaries use reduced padding and horizontal label/value rows on phones. Category achievement rows retain names, budget source, percentages, progress bars, actual/budget times and difference text in a compact layout with wrapping for long content. Daily and weekly dashboards share the change. Only presentation changed; calculations, date navigation callbacks and source data are unchanged.
+
+## 2026-11-13 · v35 stale timer recovery
+
+Persistent timer recovery no longer recreates a server-deleted timer from a synced or legacy local copy. A local-only pendingSync flag distinguishes untransmitted offline starts/transitions, and is stripped from remote payloads. Recovery reads Firestore from the server to avoid cached stale documents; network errors still allow local recovery. Start reconciles cached state before reuse. A 178-second paused timer deleted remotely and reopened a day later reproduces the defect. Existing remote paused timers are not guessed stale or automatically discarded.

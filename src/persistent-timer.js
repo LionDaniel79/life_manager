@@ -140,12 +140,18 @@ export function createPersistentTimerController({
   if (!remote || !storage || !storageKey) throw new Error('타이머 저장소 설정이 필요합니다.');
   const completeTimer = complete || remote.complete;
   if (typeof completeTimer !== 'function') throw new Error('타이머 기록 저장 설정이 필요합니다.');
+  const remotePayload = ({ pendingSync, ...timer }) => timer;
+  const setRemote = timer => remote.set(remotePayload(timer));
   const updateRemote = typeof remote.update === 'function'
-    ? (timer) => remote.update(timer)
-    : (timer) => remote.set(timer);
+    ? (timer) => remote.update(remotePayload(timer))
+    : setRemote;
   let active = null;
 
-  const writeLocal = (timer) => storage.setItem(storageKey, JSON.stringify(timer));
+  // Keep sync provenance local: a confirmed server deletion must beat an old copy.
+  const writeLocal = (timer, pendingSync = false) => {
+    timer.pendingSync = pendingSync;
+    storage.setItem(storageKey, JSON.stringify(timer));
+  };
   const clearLocal = () => storage.removeItem(storageKey);
   const readLocal = () => normalizeTimerSnapshot(safeParse(storage.getItem(storageKey)));
   const useTimer = (timer) => {
@@ -159,9 +165,10 @@ export function createPersistentTimerController({
   const persistTransition = async (nextTimer) => {
     const previous = active;
     active = normalizeTimerSnapshot(nextTimer);
-    writeLocal(active);
+    writeLocal(active, true);
     try {
       await updateRemote(active);
+      writeLocal(active);
       return { timer: active, remotePending: false };
     } catch (error) {
       if (isRetryable(error)) return { timer: active, remotePending: true };
@@ -185,17 +192,17 @@ export function createPersistentTimerController({
           }
           if (local.stateChangedAt > remoteTimer.stateChangedAt) {
             active = local;
-            writeLocal(local);
-            try { await updateRemote(local); }
+            writeLocal(local, true);
+            try { await updateRemote(local); writeLocal(local); }
             catch (error) { if (!isRetryable(error)) throw error; }
             return active;
           }
           return useRemoteTimer(remoteTimer).timer;
         }
         if (remoteTimer) return useRemoteTimer(remoteTimer).timer;
-        if (local) {
+        if (local?.pendingSync === true) {
           active = local;
-          try { await remote.set(local); }
+          try { await setRemote(local); writeLocal(local); }
           catch (error) { if (!isRetryable(error)) throw error; }
           return active;
         }
@@ -214,8 +221,8 @@ export function createPersistentTimerController({
     async start(input) {
       const local = readLocal();
       if (local) {
-        active = local;
-        return { timer: active, recovered: true, remotePending: true };
+        const recovered = await this.recover();
+        if (recovered) return { timer: recovered, recovered: true, remotePending: recovered.pendingSync === true };
       }
 
       let existing = null;
@@ -230,9 +237,10 @@ export function createPersistentTimerController({
 
       const timer = createTimerSnapshot({ ...input, startedAt: input.startedAt ?? now() });
       active = timer;
-      writeLocal(timer);
+      writeLocal(timer, true);
       try {
-        await remote.set(timer);
+        await setRemote(timer);
+        writeLocal(timer);
       } catch (error) {
         const racedTimer = normalizeTimerSnapshot(await remote.get().catch(() => null));
         if (racedTimer) return useRemoteTimer(racedTimer);

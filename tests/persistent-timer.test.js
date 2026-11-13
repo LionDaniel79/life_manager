@@ -110,12 +110,41 @@ test('로컬 일시정지 상태가 더 최신이면 원격에 다시 반영한�
 
 test('원격 타이머가 없으면 오프라인에서 만든 로컬 타이머를 유지한다', async () => {
   const storage = memoryStorage();
-  storage.setItem('timer', JSON.stringify({ userId: 'u1', startedAt: 100, categoryId: 'local', running: true }));
+  storage.setItem('timer', JSON.stringify({ userId: 'u1', startedAt: 100, categoryId: 'local', running: true, pendingSync: true }));
   const remote = remoteStore(null);
   const controller = createPersistentTimerController({ remote, storage, storageKey: 'timer' });
   const timer = await controller.recover();
   assert.equal(timer.categoryId, 'local');
   assert.equal(remote.current().categoryId, 'local');
+});
+
+test('다른 기기에서 종료한 2분58초 타이머는 하루 뒤 PC에서 되살리지 않는다', async () => {
+  const storage = memoryStorage();
+  const remote = remoteStore();
+  let clock = 1000;
+  const pc = createPersistentTimerController({remote,storage,storageKey:'timer',now:()=>clock});
+  await pc.start({userId:'u1',categoryId:'bible'});
+  clock += 178000;
+  await pc.pause();
+  await remote.remove();
+  clock += 86400000;
+  const reopened = createPersistentTimerController({remote,storage,storageKey:'timer',now:()=>clock});
+  assert.equal(await reopened.recover(), null);
+  assert.equal(remote.current(), null);
+  assert.equal(storage.getItem('timer'), null);
+});
+
+test('통신 실패로 미전송한 시작 상태는 재접속 때 서버에 저장한다', async () => {
+  const storage = memoryStorage();
+  const remote = remoteStore();
+  const set = remote.set;
+  remote.set = async()=>{throw Object.assign(new Error('offline'),{code:'unavailable'});};
+  const pc = createPersistentTimerController({remote,storage,storageKey:'timer',now:()=>1000});
+  await pc.start({userId:'u1',categoryId:'bible'});
+  remote.set = set;
+  const reopened = createPersistentTimerController({remote,storage,storageKey:'timer'});
+  assert.equal((await reopened.recover()).categoryId, 'bible');
+  assert.equal(JSON.parse(storage.getItem('timer')).pendingSync, false);
 });
 
 test('새 타이머 시작 시 기존 원격 타이머를 복구한다', async () => {
