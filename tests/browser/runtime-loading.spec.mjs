@@ -9,6 +9,31 @@ async function open(page, mode = 'hang') {
 }
 const input = (page) => page.locator('#daily-budget-form input[name="reading"]');
 
+test('reopening budgets selects the last loaded preset for each tab and account', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('test-presets:u1', JSON.stringify({
+    'today-1': { name: '집중하는 날', budgets: { reading: 45 } },
+    'week-2': { name: '여행 주간', budgets: { reading: 390 } },
+  })));
+  await open(page, 'ok');
+  const select = page.getByLabel('기본값 선택');
+  const load = page.getByRole('button', { name: '불러오기', exact: true });
+  await select.selectOption({ label: '집중하는 날' });
+  await load.click();
+  await select.selectOption('0');
+  await page.getByRole('tab', { name: '이번 주' }).click();
+  await select.selectOption({ label: '여행 주간' });
+  await load.click();
+  await page.getByRole('tab', { name: '오늘', exact: true }).click();
+  await expect(select).toHaveValue('1');
+  await page.reload();
+  await expect(select).toHaveValue('1');
+  await expect(input(page)).toHaveValue('2');
+  await page.getByRole('tab', { name: '이번 주' }).click();
+  await expect(select).toHaveValue('2');
+  await page.evaluate(() => __loadingHarness.emitUser('u2'));
+  await expect(select).toHaveValue('0');
+});
+
 test('daily and weekly presets are saved separately and loaded as editable budget drafts', async ({ page }) => {
   await open(page, 'ok');
   await page.setViewportSize({ width: 390, height: 844 });

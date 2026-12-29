@@ -1,6 +1,6 @@
 import { cacheModuleGraph, networkFirstWithDeadline } from './src/service-worker-cache.js';
 
-const APP_BUILD = '2026.12.29-life-v37';
+const APP_BUILD = '2026.12.30-life-v38';
 const SHELL_CACHE = `life-manager-shell-${APP_BUILD}`;
 // const SHELL_CACHE = 'life-manager-shell-v16';
 const RUNTIME_CACHE = 'life-manager-firebase-v1';

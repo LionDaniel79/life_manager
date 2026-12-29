@@ -411,6 +411,17 @@ function moveCalendar(direction) {
 
 const presetKey = (mode, slot) => `${mode}-${slot}`;
 const presetsFor = (mode) => [0, 1, 2].map((slot) => state.presets[presetKey(mode, slot)]);
+const lastPresetKey = (uid, mode) => `life-manager:last-loaded-budget-preset:${uid}:${mode}`;
+
+function lastLoadedPreset(uid, mode) {
+  if (!uid) return 0;
+  try {
+    const saved = localStorage.getItem(lastPresetKey(uid, mode));
+    return ['0', '1', '2'].includes(saved) ? Number(saved) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 async function loadPresets() {
   if (!state.user || !state.dataSource?.loadBudgetPresets || state.presetsLoading) return;
@@ -590,14 +601,18 @@ function renderBudget() {
       load.disabled = !canLoad(presets[state.presetSlot[mode]]);
     };
     load.onclick = () => {
-      const preset = presets[state.presetSlot[mode]];
-      if (!preset) return;
+      const slot = state.presetSlot[mode];
+      const preset = presets[slot];
+      if (!canLoad(preset)) return;
       const hours = presetHours(preset.budgets);
       root.querySelectorAll('input[name]').forEach((input) => {
         if (!Object.hasOwn(hours, input.name)) return;
         input.value = hours[input.name];
         writeDraft(input);
       });
+      try {
+        localStorage.setItem(lastPresetKey(state.user.uid, mode), String(slot));
+      } catch { /* The current draft still works without browser storage. */ }
     };
     root.querySelector('[data-preset-manage]').onclick = () => { void openPresetEditor(mode); };
   }
@@ -606,6 +621,9 @@ function renderBudget() {
     root,
     state: state.budget,
     rerender: () => {
+      if (state.budget.mode !== mode) {
+        state.presetSlot[state.budget.mode] = lastLoadedPreset(state.user.uid, state.budget.mode);
+      }
       saveFeatureUiState({ budget: { ...state.budget } });
       renderBudget(); updateHeader('budget');
     },
@@ -719,7 +737,8 @@ document.addEventListener('weekly-time-budget:infrastructure-state', async (even
     state.saving = new Map(); state.initializing = new Map(); state.budgetRevisions = new Map();
     loadingPromise = null; reloadRequested = false;
     document.querySelector('#budget-preset-dialog')?.close();
-    state.presets = {}; state.presetSlot = { today: 0, week: 0 };
+    state.presets = {};
+    state.presetSlot = { today: lastLoadedPreset(nextUid, 'today'), week: lastLoadedPreset(nextUid, 'week') };
     state.presetsReady = false; state.presetsLoading = false; state.presetVersion = 0;
     state.presetWrites = new Map();
     document.querySelector('#budget-view').innerHTML = '';
@@ -741,8 +760,13 @@ document.addEventListener('weekly-time-budget:infrastructure-state', async (even
 });
 
 document.addEventListener('weekly-time-budget:view-changed', async (event) => {
+  const previousView = state.activeView;
   state.activeView = event.detail?.view || state.activeView;
   if (!['dashboard', 'budget'].includes(state.activeView) || !state.user) return;
+  if (state.activeView === 'budget' && previousView !== 'budget') {
+    const mode = state.budget.mode;
+    state.presetSlot[mode] = lastLoadedPreset(state.user.uid, mode);
+  }
   renderActiveView();
   if (state.activeView === 'budget') void loadPresets();
   await loadData();

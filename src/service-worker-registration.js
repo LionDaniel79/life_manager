@@ -1,4 +1,4 @@
-const APP_BUILD = '2026.12.29-life-v37';
+const APP_BUILD = '2026.12.30-life-v38';
 const BUILD_KEY = 'life-manager:active-build';
 const RESET_KEY = `life-manager:reset:${APP_BUILD}`;
 
