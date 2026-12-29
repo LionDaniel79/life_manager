@@ -9,6 +9,50 @@ async function open(page, mode = 'hang') {
 }
 const input = (page) => page.locator('#daily-budget-form input[name="reading"]');
 
+test('daily and weekly presets are saved separately and loaded as editable budget drafts', async ({ page }) => {
+  await open(page, 'ok');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const manage = page.getByRole('button', { name: '기본값 관리', exact: true });
+  const load = page.getByRole('button', { name: '불러오기', exact: true });
+  const dialog = page.getByRole('dialog');
+  const savePreset = async (title, name, reading, includeVideo = true) => {
+    await manage.click();
+    await expect(dialog).toHaveAccessibleName(title);
+    await expect(dialog.locator('[data-preset-slot]')).toHaveCount(3);
+    await dialog.getByLabel('이름').fill(name);
+    await dialog.getByLabel('독서', { exact: true }).fill(reading);
+    if (includeVideo) await dialog.getByLabel(/영상/).fill('0');
+    await dialog.getByRole('button', { name: '기본값 저장' }).click();
+    await dialog.getByRole('button', { name: '닫기' }).click();
+  };
+  await savePreset('오늘 기본값 관리', '집중하는 날', '1.75');
+  await expect(input(page)).toHaveValue('2');
+  await page.evaluate(() => { __loadingHarness.hideVideo = true; __loadingHarness.emitUser('u1'); });
+  await savePreset('오늘 기본값 관리', '집중하는 날', '1.75', false);
+  await page.evaluate(() => { __loadingHarness.hideVideo = false; __loadingHarness.emitUser('u1'); });
+  await page.getByRole('tab', { name: '이번 주' }).click();
+  await expect(page.getByLabel('기본값 선택')).not.toContainText('집중하는 날');
+  await savePreset('이번 주 기본값 관리', '집중하는 주', '7.5');
+  await load.click();
+  await expect(page.locator('#weekly-budget-form input[name="reading"]')).toHaveValue('7.5');
+  await expect(page.locator('#weekly-budget-form input[name="video"]')).toHaveValue('0');
+  await open(page, 'ok');
+  await expect(page.getByLabel('기본값 선택')).toContainText('집중하는 날');
+  await expect(page.getByLabel('기본값 선택')).not.toContainText('집중하는 주');
+  await load.click();
+  await page.evaluate(() => __loadingHarness.noise());
+  await expect(input(page)).toHaveValue('1.75');
+  expect(await page.evaluate(() => __loadingHarness.writes)).toBe(0);
+  await page.locator('#daily-budget-form button[type="submit"]').click();
+  await expect.poll(() => page.evaluate(() => __loadingHarness.saves.length)).toBe(1);
+  await page.evaluate(() => __loadingHarness.saves[0].resolve());
+  await expect.poll(() => page.evaluate(() => __loadingHarness.remote.u1.dailyBudgets[0].overrides)).toEqual({ reading: 105, video: 0 });
+  await page.evaluate(() => __loadingHarness.emitUser('u2'));
+  await expect(input(page)).toHaveValue('5');
+  await expect(page.getByLabel('기본값 선택')).not.toContainText('집중하는 날');
+  await expect(load).toBeDisabled();
+});
+
 test('cached budget renders immediately and a stalled read exposes retry instead of freezing', async ({ page }) => {
   await open(page);
   await expect(input(page)).toHaveValue('2');

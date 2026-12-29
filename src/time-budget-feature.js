@@ -5,6 +5,7 @@ import {
   buildPreviousWeekBudgetDefaults,
   buildWeeklyBudgetSnapshot,
   parseOptionalDailyHours,
+  parseOptionalHours,
   previousSameWeekdayMinutes,
   previousRecordedDate,
   nextRecordedDateOrToday,
@@ -19,6 +20,8 @@ import {
   createTimeBudgetUiState,
   renderDashboardHtml,
   renderTimeBudgetHtml,
+  renderBudgetPresetEditor,
+  presetHours,
 } from './time-budget-ui.js';
 import { showToast } from './app-toast.js';
 import { filterCategoriesActiveOnDate, isArchivedCategoryVisibleInRange, isCategoryActiveInRange } from './category-effective-date.js';
@@ -51,6 +54,12 @@ const state = {
   initializing: new Map(),
   budgetRevisions: new Map(),
   writeVersion: 0,
+  presets: {},
+  presetSlot: { today: 0, week: 0 },
+  presetsReady: false,
+  presetsLoading: false,
+  presetVersion: 0,
+  presetWrites: new Map(),
 };
 let loadingPromise = null;
 let reloadRequested = false;
@@ -400,31 +409,198 @@ function moveCalendar(direction) {
   renderDashboard();
 }
 
+const presetKey = (mode, slot) => `${mode}-${slot}`;
+const presetsFor = (mode) => [0, 1, 2].map((slot) => state.presets[presetKey(mode, slot)]);
+
+async function loadPresets() {
+  if (!state.user || !state.dataSource?.loadBudgetPresets || state.presetsLoading) return;
+  const context = sessionContext();
+  const version = state.presetVersion;
+  state.presetsLoading = true;
+  if (!state.presetsReady && state.activeView === 'budget') renderBudget();
+  try {
+    const presets = await withTimeout(() => context.dataSource.loadBudgetPresets(context.user.uid));
+    if (context.current() && state.presetVersion === version) {
+      state.presets = presets;
+      state.presetsReady = true;
+    }
+  } catch (error) {
+    console.warn('시간 예산 기본값 조회 실패', error);
+  } finally {
+    if (context.current()) {
+      state.presetsLoading = false;
+      if (state.activeView === 'budget') renderBudget();
+    }
+  }
+}
+
+async function savePreset(context, mode, slot, draft, onConfirmed) {
+  const key = presetKey(mode, slot);
+  if (state.presetWrites.has(key)) throw Error('기본값 저장을 확인하는 중입니다.');
+  const name = draft.name.trim();
+  if (!name || name.length > 24) throw Error('이름을 1~24자로 입력하세요.');
+  const parse = mode === 'today' ? parseOptionalDailyHours : parseOptionalHours;
+  const budgets = new Map(Object.entries(state.presets[key]?.budgets || {}));
+  for (const [id, value] of Object.entries(draft.hours)) {
+    const { explicit, minutes } = parse(value);
+    if (!explicit) {
+      budgets.delete(id);
+      continue;
+    }
+    if (!Number.isSafeInteger(minutes) || minutes > (mode === 'today' ? 1440 : 10080)) {
+      throw Error(mode === 'today' ? '24시간 이하로 입력하세요.' : '168시간 이하로 입력하세요.');
+    }
+    budgets.set(id, minutes);
+  }
+  if (!budgets.size) throw Error('항목 시간을 입력하세요.');
+  const preset = { name, budgets: Object.fromEntries(budgets) };
+  const operation = Promise.resolve().then(() => context.dataSource.saveBudgetPreset(context.user.uid, mode, slot, preset))
+    .then(() => {
+      if (!context.current()) return;
+      state.presetVersion += 1;
+      state.presets[key] = preset;
+      if (state.activeView === 'budget') renderBudget();
+      onConfirmed();
+      showToast({ type: 'success', title: '기본값을 저장했습니다.' });
+    }).finally(() => {
+      if (context.current()) state.presetWrites.delete(key);
+    });
+  state.presetWrites.set(key, operation);
+  await withTimeout(operation, 8000, '기본값 저장 확인이 지연되고 있습니다.');
+}
+
+async function openPresetEditor(mode) {
+  const context = sessionContext();
+  if (!state.presetsReady) await loadPresets();
+  if (!context.current() || state.activeView !== 'budget' || state.budget.mode !== mode) return;
+  if (!state.presetsReady) {
+    showToast({ type: 'error', title: '기본값을 불러오지 못했습니다.' });
+    return;
+  }
+  if (document.querySelector('#budget-preset-dialog')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'budget-preset-dialog';
+  dialog.setAttribute('aria-labelledby', 'budget-preset-title');
+  let slot = state.presetSlot[mode];
+  const drafts = new Map();
+  let saving = false;
+  const render = () => {
+    const presets = presetsFor(mode);
+    const categories = activeCategories(today());
+    const preset = presets[slot];
+    const draft = drafts.get(slot) || { name: preset?.name || `기본값 ${slot + 1}`, hours: presetHours(preset?.budgets) };
+    dialog.innerHTML = renderBudgetPresetEditor({ mode, categories, presets, slot, draft });
+    const form = dialog.querySelector('form');
+    const readDraft = () => ({
+      name: form.querySelector('[data-preset-name]').value,
+      hours: Object.fromEntries([...form.querySelectorAll('input[name]')].map((input) => [input.name, input.value])),
+    });
+    dialog.querySelector('[data-preset-close]').onclick = () => dialog.close();
+    dialog.querySelectorAll('[data-preset-slot]').forEach((button) => {
+      button.onclick = () => {
+        if (saving) return;
+        drafts.set(slot, readDraft());
+        slot = Number(button.dataset.presetSlot);
+        render();
+        dialog.querySelector('[aria-pressed="true"]').focus();
+      };
+    });
+    form.onsubmit = async (event) => {
+      event.preventDefault();
+      if (saving || !context.current()) return;
+      const draftToSave = readDraft();
+      const button = form.querySelector('[type="submit"]');
+      const errorBox = form.querySelector('[data-preset-error]');
+      errorBox.hidden = true;
+      saving = true;
+      const controls = [...form.querySelectorAll('input, button')];
+      controls.forEach((control) => { control.disabled = true; });
+      button.textContent = '저장 중…';
+      try {
+        const submittedSlot = slot;
+        await savePreset(context, mode, slot, draftToSave, () => {
+          errorBox.hidden = true;
+          const savedTab = dialog.querySelector(`[data-preset-slot="${submittedSlot}"]`);
+          if (savedTab) savedTab.textContent = draftToSave.name.trim();
+        });
+        drafts.delete(slot);
+        if (dialog.open) {
+          render();
+          dialog.querySelector('[type="submit"]').focus();
+        }
+      } catch (error) {
+        if (!context.current()) return;
+        errorBox.textContent = error.message;
+        errorBox.hidden = false;
+      } finally {
+        saving = false;
+        controls.forEach((control) => { control.disabled = false; });
+        button.textContent = '기본값 저장';
+      }
+    };
+  };
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (context.current() && state.activeView === 'budget') {
+      document.querySelector('#budget-view [data-preset-manage]')?.focus({ preventScroll: true });
+    }
+  });
+  render();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 function renderBudget() {
   const root = document.querySelector('#budget-view');
   if (!root || !state.user) return;
   if (!state.ready) { root.innerHTML = loadingNotice() || '<p role="status">예산 자료를 불러오고 있습니다.</p>'; bindRetry(root); return; }
   const focusedName = root.querySelector('input:focus')?.name;
   const weekStart = currentWeekStart();
+  const mode = state.budget.mode;
+  const categories = activeCategories(state.budget.today);
+  const presets = state.dataSource?.loadBudgetPresets ? presetsFor(mode) : null;
+  const canLoad = (preset) => categories.some(({ id }) => Object.hasOwn(preset?.budgets || {}, id));
+  const slot = state.presetSlot[mode];
   root.innerHTML = `<div data-feature-ui="budget">${loadingNotice()}${renderTimeBudgetHtml({
     mode: state.budget.mode,
     today: state.budget.today,
-    categories: activeCategories(state.budget.today),
+    categories,
     weekDocument: normalizeWeek(weekStart),
     weeklyDefaults: weeklyDefaults(weekStart),
     dailyDocument: dailyFor(state.budget.today),
     dailyDefaults: dailyDefaults(state.budget.today),
+    presets, presetSlot: slot, presetCanLoad: canLoad(presets?.[slot]), presetsLoading: state.presetsLoading && !state.presetsReady,
     emptyHtml: document.querySelector('#empty-template')?.innerHTML || '',
   })}</div>`;
   const draftKey = `${state.budget.today}:${state.budget.mode}`;
   const draft = state.drafts[draftKey] || {};
+  function writeDraft(input) {
+    state.drafts[draftKey] = { ...(state.drafts[draftKey] || {}), [input.name]: input.value };
+  }
   root.querySelectorAll('input[name]').forEach((input) => {
     if (Object.prototype.hasOwnProperty.call(draft, input.name)) input.value = draft[input.name];
-    input.addEventListener('input', () => {
-      state.drafts[draftKey] = { ...(state.drafts[draftKey] || {}), [input.name]: input.value };
-    });
+    input.addEventListener('input', () => writeDraft(input));
     if (input.name === focusedName) input.focus({ preventScroll: true });
   });
+  const select = root.querySelector('[data-preset-select]');
+  const load = root.querySelector('[data-preset-load]');
+  if (select && load) {
+    select.onchange = () => {
+      state.presetSlot[mode] = Number(select.value);
+      load.disabled = !canLoad(presets[state.presetSlot[mode]]);
+    };
+    load.onclick = () => {
+      const preset = presets[state.presetSlot[mode]];
+      if (!preset) return;
+      const hours = presetHours(preset.budgets);
+      root.querySelectorAll('input[name]').forEach((input) => {
+        if (!Object.hasOwn(hours, input.name)) return;
+        input.value = hours[input.name];
+        writeDraft(input);
+      });
+    };
+    root.querySelector('[data-preset-manage]').onclick = () => { void openPresetEditor(mode); };
+  }
   bindRetry(root);
   bindTimeBudgetControls({
     root,
@@ -542,6 +718,10 @@ document.addEventListener('weekly-time-budget:infrastructure-state', async (even
     state.lastLoaded = 0; state.loading = false; state.loadError = ''; state.drafts = {};
     state.saving = new Map(); state.initializing = new Map(); state.budgetRevisions = new Map();
     loadingPromise = null; reloadRequested = false;
+    document.querySelector('#budget-preset-dialog')?.close();
+    state.presets = {}; state.presetSlot = { today: 0, week: 0 };
+    state.presetsReady = false; state.presetsLoading = false; state.presetVersion = 0;
+    state.presetWrites = new Map();
     document.querySelector('#budget-view').innerHTML = '';
     document.querySelector('#dashboard-view').innerHTML = '';
   }
@@ -555,6 +735,7 @@ document.addEventListener('weekly-time-budget:infrastructure-state', async (even
   state.remoteEntries = Array.isArray(detail.remoteEntries) ? detail.remoteEntries : [];
   if (!state.user) return;
   renderActiveView();
+  if (state.activeView === 'budget' && !state.presetsReady) void loadPresets();
   await loadData();
   if (state.ready && !state.loadError) ensureCurrentWeekSnapshot().catch(console.error);
 });
@@ -563,6 +744,7 @@ document.addEventListener('weekly-time-budget:view-changed', async (event) => {
   state.activeView = event.detail?.view || state.activeView;
   if (!['dashboard', 'budget'].includes(state.activeView) || !state.user) return;
   renderActiveView();
+  if (state.activeView === 'budget') void loadPresets();
   await loadData();
 });
 
@@ -583,7 +765,11 @@ document.addEventListener('weekly-time-budget:data-changed', async (event) => {
 });
 
 window.addEventListener('online', () => {
-  if (state.user) { state.dataSource?.invalidate?.(state.user.uid); loadData({ force: true }).catch(console.error); }
+  if (state.user) {
+    state.dataSource?.invalidate?.(state.user.uid);
+    loadData({ force: true }).catch(console.error);
+    if (state.activeView === 'budget') void loadPresets();
+  }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && ['dashboard', 'budget'].includes(state.activeView)) loadData().catch(console.error);

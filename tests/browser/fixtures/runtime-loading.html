@@ -13,6 +13,14 @@ const h = globalThis.__loadingHarness = { reads: 0, writes: 0, initWrites: 0, pa
 const emit = (name, detail) => document.dispatchEvent(new CustomEvent(`weekly-time-budget:${name}`, { detail }));
 const source = {
   invalidate() {},
+  async loadBudgetPresets(uid) {
+    return JSON.parse(sessionStorage.getItem(`test-presets:${uid}`) || '{}');
+  },
+  async saveBudgetPreset(uid, mode, slot, preset) {
+    const presets = await source.loadBudgetPresets(uid);
+    presets[`${mode}-${slot}`] = preset;
+    sessionStorage.setItem(`test-presets:${uid}`, JSON.stringify(presets));
+  },
   loadTimeBudgetData(uid) {
     h.reads++;
     if (mode === 'init-hang') return Promise.resolve({ weeklyBudgets: [], dailyBudgets: [] });
@@ -31,7 +39,7 @@ const source = {
 h.emitUser = (uid) => {
   h.uid = uid;
   emit('infrastructure-state', { user: { uid }, userDataReady: true,
-    categories: [{ id: 'reading', name: uid === 'u1' ? '독서' : '새 사용자 독서' }, { id: 'video', name: '영상', goalType: 'restraint' }], entries: [], remoteEntries: [], dataSource: source,
+    categories: [{ id: 'reading', name: uid === 'u1' ? '독서' : '새 사용자 독서' }, ...(!h.hideVideo ? [{ id: 'video', name: '영상', goalType: 'restraint' }] : [])], entries: [], remoteEntries: [], dataSource: source,
     offlineRuntime: { mergedEntries: async (entries) => entries, store: {
       getSnapshot: async () => { if (mode === 'cache-error') throw Error('IndexedDB unavailable'); return mode === 'empty-cache' ? null : data(uid === 'u1' ? 120 : 300); },
       patchSnapshot: async (userId, partial) => { h.patches.push({ userId, partial }); },

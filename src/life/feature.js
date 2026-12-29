@@ -99,9 +99,9 @@ document.addEventListener('click',async event=>{
     if(type==='backup'){download({format:'life-manager-goals-v1',exportedAt:new Date().toISOString(),state:persistLife(state)},`life-goals-${date}.json`);return;}
     if(type==='export-all'){
       const current=userId,source=infra.dataSource,snapshot=structuredClone({categories:infra.categories,archivedCategories:infra.archivedCategories,entries:infra.entries,life:persistLife(state)});
-      const budgets=await source.loadTimeBudgetData(current);
+      const [budgets,budgetPresets]=await Promise.all([source.loadTimeBudgetData(current),source.loadBudgetPresets?.(current)??{}]);
       if(current!==userId)throw Error('로그인 계정이 바뀌었습니다.');
-      download({format:'life-manager-export-v1',exportedAt:new Date().toISOString(),...snapshot,...budgets},`life-manager-${date}.json`);return;
+      download({format:'life-manager-export-v1',exportedAt:new Date().toISOString(),...snapshot,...budgets,budgetPresets},`life-manager-${date}.json`);return;
     }
   }catch(error){toast(error.message,true);}
 });

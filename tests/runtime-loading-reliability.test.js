@@ -31,6 +31,28 @@ test('a stalled budget read releases callers and permits retry', async () => {
   assert.deepEqual(await source.loadTimeBudgetData('u1'), { weeklyBudgets: [], dailyBudgets: [] });
 });
 
+test('saved presets replace only the selected account, period and slot', async () => {
+  const documents = new Map();
+  const firestore = {
+    ...firebaseFixture(async (path) => docs([...documents].filter(([key]) => key.startsWith(path + '/'))
+      .map(([key, preset]) => ({ ...preset, id: key.split('/').at(-1) })))),
+    doc: (_db, ...path) => path.join('/'),
+    setDoc: async (path, data) => { documents.set(path, data); },
+    serverTimestamp: () => 1,
+  };
+  const source = createAppDataSource({ db: {}, firebase: firestore });
+  assert.deepEqual(await source.loadBudgetPresets('u1'), {});
+  await source.saveBudgetPreset('u1', 'today', 0, { name: '오늘', budgets: { reading: 45, video: 60 } });
+  await source.saveBudgetPreset('u1', 'week', 0, { name: '이번 주', budgets: { reading: 210 } });
+  await source.saveBudgetPreset('u1', 'today', 1, { name: '운동', budgets: { exercise: 30 } });
+  await source.saveBudgetPreset('u1', 'today', 0, { name: '오늘 수정', budgets: { reading: 0 } });
+  const presets = await source.loadBudgetPresets('u1');
+  assert.deepEqual(Object.keys(presets).sort(), ['today-0', 'today-1', 'week-0']);
+  assert.deepEqual(presets['today-0'].budgets, { reading: 0 });
+  assert.deepEqual(presets['week-0'].budgets, { reading: 210 });
+  assert.deepEqual(await source.loadBudgetPresets('u2'), {});
+});
+
 test('statistics still loads the server if IndexedDB cache fails', async () => {
   const runtime = { store: { getSnapshot: async () => { throw Error('cache unavailable'); }, patchSnapshot: async () => {} }, mergedEntries: async (entries) => entries };
   const source = createStatisticsDataSource({ firestore: firebaseFixture(), db: {}, runtimeForUser: () => runtime, timeoutMs: 20 });

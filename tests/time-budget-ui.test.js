@@ -27,7 +27,7 @@ test('시간 예산은 오늘/이번 주 탭과 저장 문구를 제공한다', 
 
 test('이번 주 화면은 대분류별 주간 예산만 표시한다', () => {
   const html = renderTimeBudgetHtml({ ...model, mode: 'week' });
-  assert.match(html, /이번 주 전체 예산/);
+  assert.match(html, /id="weekly-budget-form"/);
   assert.match(html, /name="reading"/);
   assert.doesNotMatch(html, /day-weight-/);
   assert.doesNotMatch(html, /요일별 공통 배분 비율|환산:/);

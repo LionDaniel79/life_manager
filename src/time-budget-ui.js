@@ -79,22 +79,18 @@ function renderBudgetTabs(mode) {
   </div>`;
 }
 
+function budgetRows(model, valueFor, step) {
+  return model.categories.map((category) => `<label class="time-budget-category-row">
+    <strong>${escapeHtml(categoryDisplayName(category))}</strong>
+    <span class="hours-input"><input aria-label="${escapeHtml(categoryDisplayName(category))}" type="number" name="${escapeHtml(category.id)}" min="0" step="${step}" inputmode="decimal" value="${escapeHtml(valueFor(category))}"><span>시간</span></span>
+  </label>`).join('');
+}
+
 function renderTodayBudget(model) {
   const overrides = model.dailyDocument?.overrides || {};
   const defaults = model.dailyDefaults || {};
-  const rows = model.categories.map((category) => {
-    const direct = hasOwn(overrides, category.id);
-    const value = direct ? overrides[category.id] : (defaults[category.id] || 0);
-    return `<label class="time-budget-category-row">
-      <span class="time-budget-category-copy">
-        <strong>${escapeHtml(categoryDisplayName(category))}</strong>
-        <small>${direct ? '직접 저장한 예산' : '지난주 같은 요일 실제 기록'} · ${formatMinutes(value)}</small>
-      </span>
-      <span class="hours-input"><input type="number" name="${escapeHtml(category.id)}" min="0" step="any" inputmode="decimal" value="${hoursValue(value)}"><span>시간</span></span>
-    </label>`;
-  }).join('');
+  const rows = budgetRows(model, ({ id }) => hoursValue(hasOwn(overrides, id) ? overrides[id] : defaults[id]), 'any');
   return `<form id="daily-budget-form" class="time-budget-form" novalidate>
-    <div class="section-title"><div><h2>오늘 시간 예산</h2><p class="muted">${escapeHtml(model.today)} · 지난주 같은 요일의 실제 기록을 기본으로 불러옵니다. 자유롭게 수정할 수 있습니다.</p></div></div>
     <div class="time-budget-category-list">${rows || model.emptyHtml || ''}</div>
     <div class="bulk-save-actions"><button class="primary-button" type="submit">저장</button></div>
   </form>`;
@@ -102,23 +98,50 @@ function renderTodayBudget(model) {
 
 function renderWeekBudget(model) {
   const defaults = model.weeklyDefaults || {};
-  const rows = model.categories.map((category) => {
+  const rows = budgetRows(model, (category) => {
     const saved = model.weekDocument?.budgets?.[category.id];
     const value = saved === undefined ? (defaults[category.id] || 0) : resolveWeeklyBudgetMinutes(category, model.weekDocument);
-    return `<label class="time-budget-category-row">
-      <span class="time-budget-category-copy"><strong>${escapeHtml(categoryDisplayName(category))}</strong><small>${saved === undefined ? '지난주 실제 기록 · 30분 단위 올림' : '이번 주 저장 예산'} · ${formatMinutes(value)}</small></span>
-      <span class="hours-input"><input type="number" name="${escapeHtml(category.id)}" min="0" step="0.5" inputmode="decimal" value="${hoursValue(value)}"><span>시간</span></span>
-    </label>`;
-  }).join('');
+    return hoursValue(value);
+  }, '0.5');
   return `<form id="weekly-budget-form" class="time-budget-form" novalidate>
-    <section><div class="section-title"><div><h2>이번 주 전체 예산</h2><p class="muted">지난주 월요일~주일 실제 기록을 0.5시간 단위로 올림해 기본 입력합니다. 자유롭게 수정할 수 있습니다.</p></div></div><div class="time-budget-category-list">${rows || model.emptyHtml || ''}</div></section>
+    <div class="time-budget-category-list">${rows || model.emptyHtml || ''}</div>
     <div class="bulk-save-actions"><button class="primary-button" type="submit">저장</button></div>
   </form>`;
 }
 
 export function renderTimeBudgetHtml(model) {
   const mode = model.mode === 'week' ? 'week' : 'today';
-  return `<div class="card">${renderBudgetTabs(mode)}${mode === 'today' ? renderTodayBudget(model) : renderWeekBudget(model)}</div>`;
+  const toolbar = model.presets ? renderPresetToolbar(model) : '';
+  return `<div class="card">${renderBudgetTabs(mode)}${toolbar}${mode === 'today' ? renderTodayBudget(model) : renderWeekBudget(model)}</div>`;
+}
+
+const presetName = (preset, slot) => preset?.name || `기본값 ${slot + 1}`;
+
+function renderPresetToolbar({ presets, presetSlot, presetCanLoad, presetsLoading }) {
+  const options = presets.map((preset, slot) => `<option value="${slot}" ${slot === presetSlot ? 'selected' : ''}>${escapeHtml(presetName(preset, slot))}</option>`).join('');
+  return `<div class="budget-preset-toolbar">
+    <select aria-label="기본값 선택" data-preset-select>${options}</select>
+    <button type="button" class="secondary-button" data-preset-load ${presetCanLoad ? '' : 'disabled'}>불러오기</button>
+    <button type="button" class="tab-button" data-preset-manage ${presetsLoading ? 'disabled' : ''}>기본값 관리</button>
+  </div>`;
+}
+
+export function renderBudgetPresetEditor({ mode, categories, presets, slot, draft }) {
+  const period = mode === 'today' ? '오늘' : '이번 주';
+  const buttons = presets.map((preset, index) => `<button type="button" class="tab-button ${slot === index ? 'active' : ''}" aria-pressed="${slot === index}" data-preset-slot="${index}">${escapeHtml(presetName(preset, index))}</button>`).join('');
+  const rows = budgetRows({ categories }, (category) => draft.hours[category.id] ?? '', mode === 'today' ? 'any' : '0.5');
+  return `<div class="section-title"><h2 id="budget-preset-title">${period} 기본값 관리</h2><button type="button" class="text-button" data-preset-close>닫기</button></div>
+    <div class="budget-preset-slots" role="group" aria-label="기본값">${buttons}</div>
+    <form class="form-grid" novalidate>
+      <label class="budget-preset-name">이름<input data-preset-name maxlength="24" value="${escapeHtml(draft.name)}" required></label>
+      <div>${rows}</div>
+      <p class="warning" data-preset-error role="alert" hidden></p>
+      <div class="bulk-save-actions"><button type="submit" class="primary-button">기본값 저장</button></div>
+    </form>`;
+}
+
+export function presetHours(budgets) {
+  return Object.fromEntries(Object.entries(budgets || {}).map(([id, minutes]) => [id, hoursValue(minutes)]));
 }
 
 export function bindTimeBudgetControls({ root, state, rerender, onSaveDaily, onSaveWeekly }) {

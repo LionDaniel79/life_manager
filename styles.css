@@ -126,11 +126,23 @@ h1,h2,h3,p { margin-top: 0; }
 .record-calendar-grid button:hover,.record-calendar-grid button.selected { background: #173b33; color: #fff; }
 .record-calendar-grid button:disabled { background: #f1f1ec; color: #a4aaa6; opacity: 1; }
 .time-budget-form { display: grid; gap: 22px; }
+.budget-preset-toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.budget-preset-toolbar select { flex: 1; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid #ccd4cf; border-radius: 12px; background: #fff; color: inherit; }
+.budget-preset-toolbar button { flex-shrink: 0; padding: 8px 11px; white-space: nowrap; }
+#budget-preset-dialog { width: min(520px, calc(100% - 24px)); max-height: 90dvh; overflow: auto; padding: 16px; border: 1px solid #dce0d8; border-radius: 16px; color: inherit; background: #fffdf7; }
+#budget-preset-dialog::backdrop { background: #122e2766; }
+#budget-preset-dialog h2 { margin: 0; font-size: 1.15rem; }
+#budget-preset-dialog .form-grid { gap: 8px; }
+.budget-preset-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.budget-preset-slots button { padding: 6px; overflow-wrap: anywhere; }
+#budget-preset-dialog .budget-preset-name { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+#budget-preset-dialog .bulk-save-actions { margin-top: 4px; padding-top: 8px; }
+#budget-preset-dialog .warning { margin: 0; }
+#budget-view .time-budget-category-row, #budget-preset-dialog .time-budget-category-row { grid-template-columns: minmax(0, 1fr) minmax(105px, 145px); padding: 7px 0; }
+#budget-view .time-budget-category-row strong, #budget-preset-dialog .time-budget-category-row strong { overflow-wrap: anywhere; }
+#budget-preset-dialog .time-budget-category-row input { font-weight: 400; }
 .time-budget-category-list { display: grid; gap: 10px; }
 .time-budget-category-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(120px,180px); gap: 14px; align-items: center; padding: 13px 0; border-bottom: 1px solid #e5e6df; }
-.time-budget-category-copy { min-width: 0; }
-.time-budget-category-copy strong,.time-budget-category-copy small { display: block; overflow-wrap: anywhere; }
-.time-budget-category-copy small { margin-top: 4px; color: #75827d; }
 
 @media(max-width:900px) {
   .daily-dashboard-layout { grid-template-columns: 1fr; }

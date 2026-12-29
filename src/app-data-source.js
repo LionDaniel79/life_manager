@@ -54,6 +54,21 @@ export function createAppDataSource({ firebase, db, readTimeoutMs = 8000 }) {
       });
     },
 
+    async loadBudgetPresets(userId) {
+      return reads.read(`${userId}:budget-presets`, async () => {
+        const snapshot = await getDocs(userCollection(userId, 'budgetPresets'));
+        return Object.fromEntries(snapshot.docs.map((doc) => [doc.id, doc.data()]));
+      });
+    },
+
+    async saveBudgetPreset(userId, mode, slot, preset) {
+      await firebase.setDoc(userDocument(userId, 'budgetPresets', `${mode}-${slot}`), {
+        ...preset,
+        updatedAt: firebase.serverTimestamp(),
+      });
+      reads.invalidate(`${userId}:budget-presets`);
+    },
+
     async ensureCurrentWeekBudget(userId, snapshot) {
       await firebase.setDoc(
         userDocument(userId, 'weeklyBudgets', snapshot.weekStart),
