@@ -10,17 +10,52 @@ async function openRecord(page, manualInputMode = 'time-range', width = 390) {
       import '/src/record-feature.js';
       window.recordHarness = { saved: [], ui: [], alerts: [] };
       window.alert = message => recordHarness.alerts.push(message);
-      document.dispatchEvent(new CustomEvent('weekly-time-budget:record-state', { detail: {
-        categories: [{ id: 'reading', name: '독서', goalType: 'growth' }],
+      const detail = {
+        categories: [{ id: 'reading', name: '독서', goalType: 'growth' }, { id: 'exercise', name: '운동', goalType: 'growth' }],
+        userId: 'fixture',
         activeRecordTab: 'manual', manualInputMode: '${manualInputMode}', manualCategoryId: 'reading',
-        onUiChange: patch => recordHarness.ui.push(patch),
+        onUiChange: patch => { recordHarness.ui.push(patch); Object.assign(detail, patch); },
         onSaveEntry: async (entry, options) => { recordHarness.saved.push(entry); options.onLocalSaved(); return { status: 'pending' }; },
-      } }));
+      };
+      recordHarness.refresh = (patch = {}) => document.dispatchEvent(new CustomEvent('weekly-time-budget:record-state', { detail: { ...detail, ...patch } }));
+      recordHarness.refresh();
     </script></body></html>`,
   }));
   await page.goto('/record-form-test');
   await expect(page.locator('#manual-form')).toBeVisible();
 }
+
+test('manual recording keeps the current category and draft when data refreshes before save', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('weekly-time-budget:last-manual-category', 'reading'));
+  await openRecord(page);
+  await page.locator('#manual-category').selectOption('exercise');
+  await page.locator('#manual-date').fill('2026-10-08');
+  await page.locator('#manual-duration').fill('25');
+  await page.locator('#manual-note').fill('입력 중인 메모');
+  await page.evaluate(() => recordHarness.refresh());
+  await expect(page.locator('#manual-category')).toHaveValue('exercise');
+  await expect(page.locator('#manual-duration')).toHaveValue('25');
+  await page.getByRole('button', { name: '기록 저장', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => recordHarness.saved)).toEqual([
+    { categoryId: 'exercise', date: '2026-10-08', durationMinutes: 25, note: '입력 중인 메모', source: 'manual-duration' },
+  ]);
+  await expect(page.locator('#manual-category')).toHaveValue('exercise');
+  await expect(page.locator('#manual-duration')).toHaveValue('');
+});
+
+test('an open manual form rolls its default date forward and preserves a chosen date', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-28T23:55:00+09:00'));
+  await openRecord(page);
+  const date = page.locator('#manual-date');
+  await expect(date).toHaveValue('2026-12-28');
+  await page.clock.setFixedTime(new Date('2026-12-29T00:05:00+09:00'));
+  await page.evaluate(() => recordHarness.refresh());
+  await expect(date).toHaveValue('2026-12-29');
+  await date.fill('2026-12-27');
+  await page.clock.setFixedTime(new Date('2026-12-30T00:05:00+09:00'));
+  await page.evaluate(() => recordHarness.refresh());
+  await expect(date).toHaveValue('2026-12-27');
+});
 
 test('restored time-range preference records minutes through the duration form', async ({ page }) => {
   await openRecord(page);

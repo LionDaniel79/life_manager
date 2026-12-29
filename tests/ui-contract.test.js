@@ -74,7 +74,7 @@ test('수동 입력은 분 입력만 제공한다', async () => {
 test('분 직접 입력은 별도 source로 저장하고 오류 문구를 표시한다', async () => {
   const recordSource = await read('src/record-feature.js');
   assert.match(recordSource, /createManualDurationEntry\(\{/);
-  assert.match(recordSource, /durationMinutes:\s*\$\('#manual-duration'\)\.value/);
+  assert.match(recordSource, /const durationMinutes = \$\('#manual-duration'\)\.value/);
   assert.match(recordSource, /updateUi\(\{ manualCategoryId: categoryId \}\)/);
   assert.match(recordSource, /alert\(error instanceof Error \? error\.message : String\(error\)\)/);
 });

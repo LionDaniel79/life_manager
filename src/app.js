@@ -26,7 +26,7 @@ const state = {
   timer: null,
   activeRecordTab: 'timer',
   manualInputMode: MANUAL_INPUT_MODES.DURATION,
-  manualCategoryId: '',
+  manualCategoryId: null,
   activeView: 'dashboard',
   uiState: null,
   offlineRuntime: null,
@@ -270,12 +270,14 @@ async function onUserChanged({ user, db, storeModule, dataSource: nextDataSource
     sessionGeneration += 1;
     state.categories = []; state.archivedCategories = []; state.entries = []; state.remoteEntries = [];
     state.userDataReady = false; loadingPromise = null; reloadRequested = false;
+    state.manualCategoryId = null;
     sessionState = null; entryService = null; state.offlineRuntime = null; state.uiState = null;
     window.__weeklyTimeBudgetUiState = null;
     if (previousUid) stopOfflineRuntime(previousUid);
   }
   state.user = user;
   dataSource = nextDataSource;
+  if (previousUid !== user?.uid) publishRecordState();
   publishAuthState({ user });
   if (!user) {
     if (previousUid) stopOfflineRuntime(previousUid);
@@ -304,14 +306,19 @@ function renderAll() {
 }
 
 function publishRecordState() {
+  const service = entryService;
   document.dispatchEvent(new CustomEvent('weekly-time-budget:record-state', {
     detail: {
+      userId: state.user?.uid,
       categories: state.categories,
-      activeRecordTab: state.activeRecordTab,
+      activeRecordTab: service ? state.activeRecordTab : 'timer',
       manualInputMode: state.manualInputMode,
       manualCategoryId: state.manualCategoryId,
       timer: state.timer,
-      onSaveEntry: (...args) => entryService.saveEntry(...args),
+      onSaveEntry: (...args) => {
+        if (!service || service !== entryService) throw new Error('기록 데이터를 불러오는 중입니다. 잠시 후 다시 저장하세요.');
+        return service.saveEntry(...args);
+      },
       onUiChange: ({ activeRecordTab, manualInputMode, manualCategoryId }) => {
         state.activeRecordTab = activeRecordTab;
         state.manualInputMode = manualInputMode;

@@ -19,7 +19,7 @@ test('구형 runtime과 셸 캐시는 최신 앱 파일보다 먼저 반환되�
   });
 
   await page.evaluate(async () => {
-    const registration = await navigator.serviceWorker.register('/service-worker.js?app-build=2026.11.13-life-v35', {
+    const registration = await navigator.serviceWorker.register('/service-worker.js?app-build=2026.12.29-life-v36', {
       type: 'module',
       scope: '/',
       updateViaCache: 'none',
@@ -31,12 +31,12 @@ test('구형 runtime과 셸 캐시는 최신 앱 파일보다 먼저 반환되�
     await registration.update();
   });
 
-  const source = await page.evaluate(() => fetch('/src/statistics-bootstrap.js?v=35').then((response) => response.text()));
+  const source = await page.evaluate(() => fetch('/src/statistics-bootstrap.js?v=36').then((response) => response.text()));
   expect(source).not.toContain('stale-statistics-v13');
 
-  await page.goto('/index.html?app-build=2026.11.13-life-v35');
+  await page.goto('/index.html?app-build=2026.12.29-life-v36');
   await expect(page.locator('#cached-generation')).toHaveCount(0);
   await expect(page.locator('h1').first()).toHaveText('시간을 삶의 목표로');
-  await expect(page.locator('html')).toHaveAttribute('data-app-build', '2026.11.13-life-v35');
-  await expect(page.locator('[data-build-label]').first()).toContainText('v35');
+  await expect(page.locator('html')).toHaveAttribute('data-app-build', '2026.12.29-life-v36');
+  await expect(page.locator('[data-build-label]').first()).toContainText('v36');
 });

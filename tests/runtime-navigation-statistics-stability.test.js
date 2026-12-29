@@ -31,8 +31,8 @@ test('안정화 빌드 v27가 모든 실행 자산에 적용된다', async () =>
   const [html, worker, registration] = await Promise.all([
     read('index.html'), read('service-worker.js'), read('src/service-worker-registration.js'),
   ]);
-  assert.match(html, /data-app-build="2026\.11\.13-life-v35"/);
-  assert.match(html, /앱 버전 v35/);
-  assert.match(worker, /APP_BUILD = '2026\.11\.13-life-v35'/);
-  assert.match(registration, /APP_BUILD = '2026\.11\.13-life-v35'/);
+  assert.match(html, /data-app-build="2026\.12\.29-life-v36"/);
+  assert.match(html, /앱 버전 v36/);
+  assert.match(worker, /APP_BUILD = '2026\.12\.29-life-v36'/);
+  assert.match(registration, /APP_BUILD = '2026\.12\.29-life-v36'/);
 });

@@ -8,7 +8,8 @@ test('local-first 기록 변경은 app-entry-service가 단독 소유한다', as
   const [app, service] = await Promise.all([read('src/app.js'), read('src/app-entry-service.js')]);
   for (const token of ['saveEntryLocalFirst', 'retryEntry', 'deletePending', 'deleteEntry']) assert.ok(service.includes(token), token);
   for (const token of ['saveEntryLocalFirst', '.repository.retryEntry(', '.store.deletePending(']) assert.ok(!app.includes(token), token);
-  assert.match(app, /entryService\.saveEntry/);
+  assert.match(app, /const service = entryService;/);
+  assert.match(app, /return service\.saveEntry/);
   assert.match(app, /entryService\.deleteEntry/);
   assert.match(app, /entryService\.retryEntry/);
 });

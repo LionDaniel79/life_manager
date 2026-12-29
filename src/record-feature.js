@@ -2,6 +2,7 @@ import { toDateKey } from './domain.js';
 import { MANUAL_INPUT_MODES, createManualDurationEntry } from './manual-entry.js';
 import { categoryDisplayName } from './goal-domain.js';
 import { filterCategoriesActiveOnDate, isCategoryActiveOnDate } from './category-effective-date.js';
+import { lastManualCategory, rememberManualCategory } from './category-selection-memory.js';
 
 const $ = (selector) => document.querySelector(selector);
 const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, (char) => ({
@@ -9,6 +10,7 @@ const escapeHtml = (value = '') => String(value).replace(/[&<>'"]/g, (char) => (
 }[char]));
 
 let model = {
+  userId: null,
   categories: [],
   activeRecordTab: 'timer',
   manualInputMode: MANUAL_INPUT_MODES.DURATION,
@@ -30,7 +32,7 @@ function timerHost() {
 function manualForm() {
   const now = new Date();
   return `<form id="manual-form" class="form-grid" novalidate>
-    <label>대분류<select id="manual-category" required><option value="">선택하세요</option>${categoryOptionHtml({ date: toDateKey(now), selectedId: model.manualCategoryId })}</select></label>
+    <label>대분류<select id="manual-category" required><option value="">선택하세요</option>${categoryOptionHtml({ date: toDateKey(now), selectedId: model.manualCategoryId ?? lastManualCategory() })}</select></label>
     <label>날짜<input id="manual-date" type="date" value="${toDateKey(now)}" required></label>
     <label>기록할 시간(분)<input id="manual-duration" type="number" min="1" max="1440" step="1" inputmode="numeric" autocomplete="off" required></label>
     <label>메모(선택)<textarea id="manual-note" rows="2"></textarea></label>
@@ -59,14 +61,32 @@ function refreshManualCategoryOptions() {
   }
 }
 
+function refreshDefaultDate() {
+  const date = $('#manual-date');
+  if (!date || date.dataset.edited || date.value !== date.defaultValue) return;
+  const today = toDateKey(new Date());
+  if (date.value === today) return;
+  date.defaultValue = today;
+  date.value = today;
+  refreshManualCategoryOptions();
+}
+
 function bindManual() {
+  $('#manual-date')?.addEventListener('input', (event) => { event.target.dataset.edited = 'true'; });
   $('#manual-date')?.addEventListener('change', refreshManualCategoryOptions);
+  $('#manual-category')?.addEventListener('change', (event) => {
+    updateUi({ manualCategoryId: event.target.value });
+  });
 
   const form = $('#manual-form');
   if (!form) return;
+  let editRevision = 0;
+  form.addEventListener('input', () => { editRevision += 1; });
   form.onsubmit = async (event) => {
     event.preventDefault();
+    refreshDefaultDate();
     const submit = form.querySelector('[type="submit"]');
+    if (submit.disabled) return;
     const categoryId = $('#manual-category').value;
     const date = $('#manual-date').value;
     if (!categoryId) return alert('대분류를 선택하세요.');
@@ -80,14 +100,22 @@ function bindManual() {
 
     updateUi({ manualCategoryId: categoryId });
     try {
+      const note = $('#manual-note').value;
+      const durationMinutes = $('#manual-duration').value;
       const entry = createManualDurationEntry({
         categoryId,
         date,
-        note: $('#manual-note').value,
-        durationMinutes: $('#manual-duration').value,
+        note,
+        durationMinutes,
       });
       submit.disabled = true;
-      await model.onSaveEntry?.(entry, { onLocalSaved: () => { if (form.isConnected) renderRecord(); } });
+      const userId = model.userId;
+      const savedRevision = editRevision;
+      await model.onSaveEntry?.(entry, { onLocalSaved: () => {
+        if (model.userId !== userId) return;
+        rememberManualCategory(categoryId);
+        if (form.isConnected && editRevision === savedRevision) renderRecord();
+      } });
     } catch (error) {
       if (!/오프라인 저장소|기기에 기록/.test(String(error.message || error))) {
         alert(error instanceof Error ? error.message : String(error));
@@ -112,14 +140,34 @@ function renderRecord() {
 }
 
 document.addEventListener('weekly-time-budget:record-state', (event) => {
+  const userId = event.detail?.userId ?? null;
+  const sameUser = userId === model.userId;
+  const activeRecordTab = event.detail?.activeRecordTab || 'timer';
+  const keepForm = sameUser && activeRecordTab === 'manual' && Boolean($('#manual-form'));
+  const categories = Array.isArray(event.detail?.categories) ? event.detail.categories : [];
+  const oldOptions = keepForm ? categoryOptionHtml({ date: $('#manual-date').value }) : null;
   model = {
     ...model,
-    categories: Array.isArray(event.detail?.categories) ? event.detail.categories : [],
-    activeRecordTab: event.detail?.activeRecordTab || 'timer',
+    userId,
+    categories,
+    activeRecordTab,
     manualInputMode: MANUAL_INPUT_MODES.DURATION,
-    manualCategoryId: event.detail?.manualCategoryId || '',
+    manualCategoryId: keepForm ? $('#manual-category').value : (event.detail?.manualCategoryId ?? null),
     onSaveEntry: event.detail?.onSaveEntry,
     onUiChange: event.detail?.onUiChange,
   };
+  if (keepForm) {
+    if (oldOptions !== categoryOptionHtml({ date: $('#manual-date').value })) refreshManualCategoryOptions();
+    refreshDefaultDate();
+    return;
+  }
   renderRecord();
+});
+
+document.addEventListener('weekly-time-budget:view-changed', (event) => {
+  if (event.detail?.view === 'record') refreshDefaultDate();
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) refreshDefaultDate();
 });
